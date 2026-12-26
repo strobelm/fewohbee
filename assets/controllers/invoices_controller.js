@@ -201,6 +201,10 @@ export default class extends Controller {
         });
     }
 
+    /**
+     * Saves the new invoice and leads to the overview. The button with data-open-pdf also shows
+     * its PDF in a new tab; the server answers with the address (Invoices/invoice_created.html.twig).
+     */
     createInvoiceAction(event) {
         event.preventDefault();
         const url = event.currentTarget.dataset.url;
@@ -210,15 +214,39 @@ export default class extends Controller {
         // Successful HTTP responses lead to the overview, including validation feedback.
         // Catch invalid fields here, e.g. a payment period without days.
         if (!form.reportValidity()) return;
+        // Opened during the click, as browsers block a tab opened after the request
+        const pdfTab = event.currentTarget.dataset.openPdf === 'true' ? window.open('', '_blank') : null;
         httpRequest({ 
             url, 
             method: 'POST', 
             data: httpSerializeForm(form),
             target: form.querySelector('#flash-message-overlay'),
-            onSuccess: () => { 
+            onSuccess: (data) => {
+                if (pdfTab) {
+                    this.showPdf(pdfTab, data);
+                }
                 location.href = successUrl;
-            }
+            },
+            onError: pdfTab ? (message) => {
+                pdfTab.close();
+                form.querySelector('#flash-message-overlay').innerHTML = message;
+            } : null,
          });
+    }
+
+    /** Shows the PDF of the invoice just saved in the tab, with the template chosen in the list; without one the tab closes */
+    showPdf(tab, data) {
+        const link = new DOMParser().parseFromString(data, 'text/html').querySelector('[data-invoice-pdf]');
+        if (!link) {
+            tab.close();
+            return;
+        }
+        const url = new URL(link.getAttribute('href'), location.origin);
+        const templateId = getLocalStorageItem('invoice-template-id');
+        if (templateId) {
+            url.pathname = url.pathname.replace(/[^/]+$/, templateId);
+        }
+        tab.location.href = url.href;
     }
 
     fillCustomerRecommendationAction(event) {
