@@ -823,7 +823,7 @@ class InvoiceServiceController extends AbstractController
      * @return Response
      */
     #[Route('/create/new/invoice', name: 'invoices.create.invoice', methods: ['POST'])]
-    public function createNewInvoiceAction(ManagerRegistry $doctrine, TemplatesService $ts, EntityManagerInterface $em, CSRFProtectionService $csrf, RequestStack $requestStack, InvoiceService $is, EventDispatcherInterface $eventDispatcher, InvoiceRepository $invoiceRepository, Request $request)
+    public function createNewInvoiceAction(TemplatesService $ts, EntityManagerInterface $em, CSRFProtectionService $csrf, RequestStack $requestStack, InvoiceService $is, EventDispatcherInterface $eventDispatcher, InvoiceRepository $invoiceRepository, Request $request)
     {
         $error = false;
         $invoice = clone $is->getInvoiceInCreation($requestStack);
@@ -893,9 +893,15 @@ class InvoiceServiceController extends AbstractController
 
             $this->addFlash('success', 'invoice.flash.create.success');
 
+            // The template chosen in the invoice list: none yet, or one that is gone by now
+            $preferred = $em->getRepository(Template::class)->find((int) $request->request->getString('templateId'));
+            if ('TEMPLATE_INVOICE_PDF' !== $preferred?->getTemplateType()?->getName()) {
+                $preferred = null;
+            }
+
             return $this->render('Invoices/invoice_created.html.twig', [
                 'invoice' => $invoice,
-                'templateId' => $ts->getTemplateId($doctrine, $requestStack, 'TEMPLATE_INVOICE_PDF', 'invoice-template-id'),
+                'template' => $ts->resolveInvoiceTemplate($invoice, $preferred),
             ]);
         } else {
             $this->addFlash('warning', 'flash.invalidtoken');

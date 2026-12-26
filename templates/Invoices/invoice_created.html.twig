@@ -1,5 +1,5 @@
 {# Answer to a new invoice saved: where its PDF is, for the button that opens it right away
    (invoices#createInvoiceAction). Nothing without an invoice template. #}
-{% if templateId %}
-    <a href="{{ path('invoices.export.pdf', {'id': invoice.id, 'template': templateId, 'inline': 1}) }}" data-invoice-pdf></a>
+{% if template %}
+    <a href="{{ path('invoices.export.pdf', {'id': invoice.id, 'template': template.id, 'inline': 1}) }}" data-invoice-pdf></a>
 {% endif %}

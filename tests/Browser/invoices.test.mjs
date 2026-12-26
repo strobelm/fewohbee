@@ -159,6 +159,31 @@ uiTest('a new invoice saved with its PDF opens the PDF in a new tab', page, asyn
     });
 });
 
+uiTest('a number taken while the preview is open is refused there', page, async (page) => {
+    const invoiceNumber = `UI-DOPPELT-${Date.now()}`;
+    await withReservation(page, {}, async (reservation) => {
+        try {
+            await startInvoice(page, reservation);
+            await page.fill(number, invoiceNumber);
+            await page.click(toPreview);
+            await previewShown(page);
+            runSql(`INSERT INTO invoices (number, date, status, lastname) VALUES ('${invoiceNumber}', CURDATE(), 1, 'Browser')`);
+            for (const button of ['#invoice-save-open-pdf', '#newInvoicePreview input[type="submit"]']) {
+                await page.evaluate(() => document.querySelector('#create-new-invoice #flash-message-overlay').replaceChildren());
+                await page.click(button);
+                await page.waitFor('#create-new-invoice .alert-warning', { message: 'the refusal is not shown' });
+                await page.waitFor(`${button}:not([disabled])`);
+            }
+            const tabs = (await page.send('Target.getTargets')).targetInfos.filter(({ type }) => type === 'page');
+            assert.equal(tabs.length, 1, 'the tab for the PDF stays open');
+            await closeDialog(page);
+        } finally {
+            deleteInvoices(invoiceNumber);
+            await openPlan(page);
+        }
+    });
+});
+
 uiTest('a new invoice is made from a reservation with a further position and listed', page, async (page) => {
     const invoiceNumber = `UI-NEU-${Date.now()}`;
     await withReservation(page, {}, async (reservation) => {

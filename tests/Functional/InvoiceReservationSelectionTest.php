@@ -59,6 +59,46 @@ final class InvoiceReservationSelectionTest extends WebTestCase
         yield 'new miscellaneous position' => ['/invoices/new/new/miscellaneous'];
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function chosenTemplates(): iterable
+    {
+        yield 'none chosen' => [''];
+        yield 'one that is gone' => ['999999'];
+    }
+
+    #[DataProvider('chosenTemplates')]
+    public function testASavedInvoiceAnswersWithItsPdfToShowInTheBrowser(string $templateId): void
+    {
+        $form = $this->prepareDraft()->filter('#create-new-invoice')->form();
+
+        $answer = $this->client->request('POST', $form->getUri(), $form->getPhpValues() + ['templateId' => $templateId]);
+
+        self::assertResponseIsSuccessful();
+        $url = $answer->filter('[data-invoice-pdf]')->attr('href');
+        $this->client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Content-Type', 'application/pdf');
+        self::assertStringStartsWith('inline;', (string) $this->client->getResponse()->headers->get('Content-Disposition'));
+
+        $this->client->request('GET', strtok($url, '?'));
+        self::assertStringStartsWith('attachment;', (string) $this->client->getResponse()->headers->get('Content-Disposition'));
+    }
+
+    public function testANumberTakenAfterThePreviewIsRefusedWithAMessage(): void
+    {
+        $form = $this->prepareDraft()->filter('#create-new-invoice')->form();
+        $used = $this->em()->getRepository(Invoice::class)->findOneBy([], ['id' => 'ASC'])?->getNumber();
+        self::assertNotNull($used);
+        $this->client->request('POST', '/invoices/create/positions/meta', ['invoiceid' => $used]);
+        $invoiceCount = $this->em()->getRepository(Invoice::class)->count([]);
+
+        $answer = $this->client->submit($form);
+
+        self::assertCount(1, $answer->filter('.alert-warning'));
+        self::assertCount(0, $answer->filter('[data-invoice-pdf]'));
+        self::assertSame($invoiceCount, $this->em()->getRepository(Invoice::class)->count([]));
+    }
+
     #[DataProvider('staleSaveSelections')]
     public function testSavingAStaleSelectionCreatesNoInvoiceAndKeepsTheDraft(bool $keepExistingReservations): void
     {
