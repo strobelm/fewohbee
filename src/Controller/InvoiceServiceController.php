@@ -823,7 +823,7 @@ class InvoiceServiceController extends AbstractController
      * @return Response
      */
     #[Route('/create/new/invoice', name: 'invoices.create.invoice', methods: ['POST'])]
-    public function createNewInvoiceAction(EntityManagerInterface $em, CSRFProtectionService $csrf, RequestStack $requestStack, InvoiceService $is, EventDispatcherInterface $eventDispatcher, InvoiceRepository $invoiceRepository, Request $request)
+    public function createNewInvoiceAction(TemplatesService $ts, EntityManagerInterface $em, CSRFProtectionService $csrf, RequestStack $requestStack, InvoiceService $is, EventDispatcherInterface $eventDispatcher, InvoiceRepository $invoiceRepository, Request $request)
     {
         $error = false;
         $invoice = clone $is->getInvoiceInCreation($requestStack);
@@ -892,6 +892,17 @@ class InvoiceServiceController extends AbstractController
             $eventDispatcher->dispatch(new InvoiceCreatedEvent($invoice));
 
             $this->addFlash('success', 'invoice.flash.create.success');
+
+            // The template chosen in the invoice list: none yet, or one that is gone by now
+            $preferred = $em->getRepository(Template::class)->find((int) $request->request->getString('templateId'));
+            if ('TEMPLATE_INVOICE_PDF' !== $preferred?->getTemplateType()?->getName()) {
+                $preferred = null;
+            }
+
+            return $this->render('Invoices/invoice_created.html.twig', [
+                'invoice' => $invoice,
+                'template' => $ts->resolveInvoiceTemplate($invoice, $preferred),
+            ]);
         } else {
             $this->addFlash('warning', 'flash.invalidtoken');
         }
@@ -1090,7 +1101,7 @@ class InvoiceServiceController extends AbstractController
     }
 
     #[Route('/export/pdf/{id}/{template}', name: 'invoices.export.pdf', methods: ['GET'])]
-    public function exportToPdfAction(RequestStack $requestStack, TemplatesService $ts, InvoiceService $is, EInvoiceExportService $einvoice, EInvoiceReadinessService $readinessService, Invoice $invoice, Template $template): Response
+    public function exportToPdfAction(Request $request, RequestStack $requestStack, TemplatesService $ts, InvoiceService $is, EInvoiceExportService $einvoice, EInvoiceReadinessService $readinessService, Invoice $invoice, Template $template): Response
     {
         // save id, after page reload template will be preselected in dropdown
         $requestStack->getSession()->set('invoice-template-id', $template->getId());
@@ -1133,7 +1144,8 @@ class InvoiceServiceController extends AbstractController
         $response = new Response($pdfOutput);
         $response->headers->set('Content-Type', 'application/pdf');
         $disposition = HeaderUtils::makeDisposition(
-            HeaderUtils::DISPOSITION_ATTACHMENT,
+            // Shown in the browser when asked for (right after saving), else a download
+            $request->query->getBoolean('inline') ? HeaderUtils::DISPOSITION_INLINE : HeaderUtils::DISPOSITION_ATTACHMENT,
             $filenameBase.'.pdf'
         );
         $response->headers->set('Content-Disposition', $disposition);

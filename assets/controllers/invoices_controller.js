@@ -202,24 +202,50 @@ export default class extends Controller {
         });
     }
 
+    /**
+     * Saves the new invoice and leads to the overview; what the server refuses (e.g. a number
+     * taken meanwhile) shows above the preview. The button with data-open-pdf also shows the PDF in
+     * a new tab; the server answers with its address (Invoices/invoice_created.html.twig).
+     */
     createInvoiceAction(event) {
         event.preventDefault();
-        const url = event.currentTarget.dataset.url;
-        const successUrl = event.currentTarget.dataset.successUrl;
+        const { url, successUrl, openPdf } = event.currentTarget.dataset;
         const form = event.target.closest('form');
         if (!url || !successUrl || !form) return;
-        // Successful HTTP responses lead to the overview, including validation feedback.
         // Catch invalid fields here, e.g. a payment period without days.
         if (!form.reportValidity()) return;
-        httpRequest({ 
-            url, 
-            method: 'POST', 
-            data: httpSerializeForm(form),
-            target: form.querySelector('#flash-message-overlay'),
-            onSuccess: () => { 
+        // Opened during the click, as browsers block a tab opened after the request
+        const pdfTab = openPdf === 'true' ? window.open('', '_blank') : null;
+        const messages = form.querySelector('#flash-message-overlay');
+        // A second click would save a second invoice
+        const buttons = form.querySelectorAll('.modal-footer button, .modal-footer input[type="submit"]');
+        buttons.forEach((button) => { button.disabled = true; });
+        const refused = (message) => {
+            pdfTab?.close();
+            messages.innerHTML = message;
+            buttons.forEach((button) => { button.disabled = false; });
+        };
+        const templateId = getLocalStorageItem('invoice-template-id') || '';
+        httpRequest({
+            url,
+            method: 'POST',
+            data: `${httpSerializeForm(form)}&templateId=${encodeURIComponent(templateId)}`,
+            target: messages,
+            onSuccess: (data) => {
+                const pdf = new DOMParser().parseFromString(data, 'text/html').querySelector('[data-invoice-pdf]');
+                if (!pdf && data.trim() !== '') {
+                    refused(data);
+                    return;
+                }
+                if (pdf && pdfTab) {
+                    pdfTab.location.href = new URL(pdf.getAttribute('href'), location.origin).href;
+                } else {
+                    pdfTab?.close();
+                }
                 location.href = successUrl;
-            }
-         });
+            },
+            onError: refused,
+        });
     }
 
     fillCustomerRecommendationAction(event) {

@@ -68,6 +68,7 @@ invoice.price.total: Gesamt
 invoice.remark: Bemerkungen
 invoice.reservation: Reservierung
 invoice.reservations.unavailable: 'Mindestens eine ausgewählte Reservierung ist nicht mehr vorhanden. Starte die Rechnungserstellung erneut und wähle die Reservierungen neu aus.'
+invoice.save_and_open_pdf: 'Speichern und PDF öffnen'
 invoice.search.placeholder: 'Rechnungen durchsuchen'
 invoice.select.customer.search.input.placeholder: 'Nachname Kunde'
 invoice.select.open.reservation: 'Reservierung ohne Rechnung auswählen'

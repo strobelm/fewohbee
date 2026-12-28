@@ -67,7 +67,7 @@ async function savePosition(page, form, { description, amount, price }) {
  * Makes an invoice for `reservation` with a further position "UI-Zusatz" (2 × 12,50) and the
  * number given, as the dialog makes it, and resolves once the overview is back.
  */
-async function createInvoice(page, reservation, invoiceNumber) {
+async function createInvoice(page, reservation, invoiceNumber, save = '#newInvoicePreview input[type="submit"]') {
     await startInvoice(page, reservation);
     // The room of the reservation is a position of its own
     assert.equal(await page.count('#modal-content-ajax .list-group-item:has([data-url*="/edit/position/apartment/"])'), 1);
@@ -82,7 +82,7 @@ async function createInvoice(page, reservation, invoiceNumber) {
     assert.equal((await previewShown(page))[0], invoiceNumber);
     assert.match(await rowText(page, '#create-new-invoice tr', 'UI-Zusatz'), /25,00/);
 
-    await page.click('#newInvoicePreview [data-url$="/invoices/create/new/invoice"]');
+    await page.click(save);
     await page.waitFor(`() => location.pathname === '/invoices/' && !document.querySelector('.modal.show')`,
         { message: 'saving the invoice did not lead back to the overview' });
     await controllersOf(page, '[data-controller~="invoices"]');
@@ -130,6 +130,59 @@ async function previewShown(page) {
     return page.evaluate((selector) => [...document.querySelectorAll(selector)].slice(0, 2)
         .map((value) => value.textContent.trim()), previewHeader);
 }
+
+uiTest('a new invoice saved with its PDF opens the PDF in a new tab', page, async (page) => {
+    const invoiceNumber = `UI-PDF-${Date.now()}`;
+    await withReservation(page, {}, async (reservation) => {
+        try {
+            await createInvoice(page, reservation, invoiceNumber, '#invoice-save-open-pdf');
+
+            const isPdf = ({ type, url }) => type === 'page' && url.includes('/invoices/export/pdf/');
+            let tab = null;
+            for (let i = 0; i < 100 && !tab; i++) {
+                tab = (await page.send('Target.getTargets')).targetInfos.find(isPdf) ?? null;
+                if (!tab) {
+                    await new Promise((resolve) => { setTimeout(resolve, 100); });
+                }
+            }
+            assert.ok(tab, 'no tab shows the PDF');
+            const answer = await page.evaluate(async (url) => {
+                const response = await fetch(url);
+                return [response.headers.get('Content-Type'), response.headers.get('Content-Disposition').split(';')[0]];
+            }, tab.url);
+            assert.deepEqual(answer, ['application/pdf', 'inline']);
+            await page.send('Target.closeTarget', { targetId: tab.targetId });
+        } finally {
+            deleteInvoices(invoiceNumber);
+            await openPlan(page);
+        }
+    });
+});
+
+uiTest('a number taken while the preview is open is refused there', page, async (page) => {
+    const invoiceNumber = `UI-DOPPELT-${Date.now()}`;
+    await withReservation(page, {}, async (reservation) => {
+        try {
+            await startInvoice(page, reservation);
+            await page.fill(number, invoiceNumber);
+            await page.click(toPreview);
+            await previewShown(page);
+            runSql(`INSERT INTO invoices (number, date, status, lastname) VALUES ('${invoiceNumber}', CURDATE(), 1, 'Browser')`);
+            for (const button of ['#invoice-save-open-pdf', '#newInvoicePreview input[type="submit"]']) {
+                await page.evaluate(() => document.querySelector('#create-new-invoice #flash-message-overlay').replaceChildren());
+                await page.click(button);
+                await page.waitFor('#create-new-invoice .alert-warning', { message: 'the refusal is not shown' });
+                await page.waitFor(`${button}:not([disabled])`);
+            }
+            const tabs = (await page.send('Target.getTargets')).targetInfos.filter(({ type }) => type === 'page');
+            assert.equal(tabs.length, 1, 'the tab for the PDF stays open');
+            await closeDialog(page);
+        } finally {
+            deleteInvoices(invoiceNumber);
+            await openPlan(page);
+        }
+    });
+});
 
 uiTest('a new invoice is made from a reservation with a further position and listed', page, async (page) => {
     const invoiceNumber = `UI-NEU-${Date.now()}`;

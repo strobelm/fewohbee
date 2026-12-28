@@ -75,6 +75,9 @@
            data-action="click->invoices#showCreateInvoicePositionsAction"
            data-url="{{ path('invoices.create.invoice.positions') }}" data-create-positions="false">&larr; {{ 'button.back'|trans }}</a>
         <button type="button" class="btn btn-secondary d-none d-lg-inline-block" data-bs-dismiss="modal">{{ 'button.cancel'|trans }}</button>
+        <button type="button" class="btn btn-secondary" id="invoice-save-open-pdf" data-open-pdf="true"
+                data-action="click->invoices#createInvoiceAction" data-url="{{ path('invoices.create.invoice') }}"
+                data-success-url="{{ path('invoices.overview') }}">{{ 'invoice.save_and_open_pdf'|trans }}</button>
         <input type="submit" value="{{ 'button.save'|trans }}" class="btn btn-primary"
                data-action="click->invoices#createInvoiceAction" data-url="{{ path('invoices.create.invoice') }}"
                data-success-url="{{ path('invoices.overview') }}" />
