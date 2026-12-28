@@ -32,6 +32,7 @@ export default class extends Controller {
         canSelect: { type: Boolean, default: false },
         translations: Object,
         startUrl: String,
+        openUrl: String,
     };
 
     connect() {
@@ -113,7 +114,38 @@ export default class extends Controller {
         window.addEventListener('load', this.boundResize);
         window.addEventListener('resize', this.boundResize);
         window.addEventListener('orientationchange', this.boundResize);
+        // The setup checklist folds, a message is closed: the plan follows frame by frame
+        const abovePlan = [...document.querySelectorAll('[data-above-plan]')];
+        let heightAbove = 0;
+        this.abovePlanObserver = new ResizeObserver(() => {
+            const height = abovePlan.reduce((sum, element) => sum + element.offsetHeight, 0);
+            const freed = height < heightAbove;
+            heightAbove = height;
+            cancelAnimationFrame(this.fitFrame);
+            if (freed) {
+                // Still within this frame, so no gap opens below the plan
+                this.initFit();
+            } else {
+                // Making room may take the page's scrollbar away and so resize what is observed
+                this.fitFrame = requestAnimationFrame(() => this.initFit());
+            }
+        });
+        abovePlan.forEach((element) => this.abovePlanObserver.observe(element));
         this.afterModalContentChange();
+        this.openLinkedReservation();
+    }
+
+    /** Opens the reservation a link to the plan names (?reservation=<id>), once: not again on reload or "back". */
+    openLinkedReservation() {
+        const url = this.openUrlValue;
+        if (!url) {
+            return;
+        }
+        this.openUrlValue = '';
+        const address = new URL(window.location.href);
+        address.searchParams.delete('reservation');
+        window.history.replaceState(window.history.state, '', address);
+        this.getReservation(url);
     }
 
     // ----- bootstrap helpers -----
@@ -127,6 +159,8 @@ export default class extends Controller {
         this.modalObserver?.disconnect();
         this.weekView?.detach();
         this.popovers?.detach();
+        this.abovePlanObserver?.disconnect();
+        cancelAnimationFrame(this.fitFrame);
         if (this.boundResize) {
             window.removeEventListener('load', this.boundResize);
             window.removeEventListener('resize', this.boundResize);
