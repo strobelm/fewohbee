@@ -108,6 +108,9 @@
                         {% if invitedAt[reservation.id] is defined %}
                             <div class="small text-body-secondary" data-invited-at="{{ invitedAt[reservation.id]|date('Y-m-d') }}"><i class="fas fa-paper-plane me-1" aria-hidden="true"></i>{{ 'guest_checkin.overview.invited'|trans({'%date%': invitedAt[reservation.id]|date('d.m.Y')}) }}</div>
                         {% endif %}
+                        {% if exportedAt[reservation.id] is defined %}
+                            <div class="small text-body-secondary" data-exported-at="{{ exportedAt[reservation.id]|date('Y-m-d') }}"><i class="fas fa-file-csv me-1" aria-hidden="true"></i>{{ 'guest_checkin.overview.exported'|trans({'%date%': exportedAt[reservation.id]|date('d.m.Y')}) }}</div>
+                        {% endif %}
                     </td>
                     <td class="cell-meta">
                         {% if reservation.appartment %}

@@ -83,6 +83,7 @@ final class GuestCheckInOverviewController extends AbstractController
             'checkInStates' => $result['states'],
             'counts' => $result['counts'],
             'invitedAt' => $result['invitedAt'],
+            'exportedAt' => $result['exportedAt'],
             'invitable' => $result['invitable'],
             'missingData' => $result['missing'],
             'views' => GuestCheckInOverviewView::cases(),

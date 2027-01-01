@@ -2,3 +2,5 @@ guest_checkin:
   public:
     extras:
       changed: "A service or its price has changed. Please reload the page and review your selection."
+  export:
+    heading_duplicate: "This name is used for another column already."

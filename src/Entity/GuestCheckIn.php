@@ -70,6 +70,10 @@ class GuestCheckIn
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
     private ?\DateTimeImmutable $appliedAt = null;
 
+    /** When the stay last went into an exported guest list; null while it is still to be exported. */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $exportedAt = null;
+
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
 
@@ -141,6 +145,11 @@ class GuestCheckIn
     public function getAppliedAt(): ?\DateTimeImmutable
     {
         return $this->appliedAt;
+    }
+
+    public function getExportedAt(): ?\DateTimeImmutable
+    {
+        return $this->exportedAt;
     }
 
     public function getCreatedAt(): \DateTimeImmutable

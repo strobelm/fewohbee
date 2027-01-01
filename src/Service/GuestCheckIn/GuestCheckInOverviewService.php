@@ -47,10 +47,11 @@ final class GuestCheckInOverviewService
      *     states: array<int, array{status: GuestCheckInStatus, atDesk: bool}>,
      *     counts: array<string, int>,
      *     invitedAt: array<int, \DateTimeImmutable>,
+     *     exportedAt: array<int, \DateTimeImmutable>,
      *     invitable: array<int, true>,
      *     missing: array<int, GuestCheckInMissingData>,
      * } counts are keyed by view value and only filled for the work-list chips when asked for;
-     *   invitedAt, invitable and missing are keyed by reservation id
+     *   invitedAt, exportedAt, invitable and missing are keyed by reservation id
      */
     public function build(GuestCheckInOverviewFilter $filter, int $page, bool $withCounts): array
     {
@@ -89,6 +90,7 @@ final class GuestCheckInOverviewService
             'states' => $states,
             'counts' => $counts,
             'invitedAt' => $this->invitations->lastSentAtForReservations($open),
+            'exportedAt' => $this->checkIns->findExportedAtForReservations($ids),
             'invitable' => $this->invitations->invitableReservations($stays->getItems(), $states),
             'missing' => $this->missingData->find($current),
         ];

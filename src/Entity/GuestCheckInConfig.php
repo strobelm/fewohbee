@@ -89,6 +89,15 @@ class GuestCheckInConfig implements ContentTranslatable
     #[ORM\JoinColumn(name: 'invitation_template_id', nullable: true, onDelete: 'SET NULL')]
     private ?Template $invitationTemplate = null;
 
+    /**
+     * Column headings of the guest list file that replace the defaults, keyed by column
+     * (GuestListHeadings::COLUMNS).
+     *
+     * @var array<string, string>|null
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $guestListHeadings = null;
+
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $updatedAt;
 
@@ -267,6 +276,20 @@ class GuestCheckInConfig implements ContentTranslatable
     public function setInvitationTemplate(?Template $invitationTemplate): self
     {
         $this->invitationTemplate = $invitationTemplate;
+
+        return $this;
+    }
+
+    /** @return array<string, string> only the headings that replace a default */
+    public function getGuestListHeadings(): array
+    {
+        return $this->guestListHeadings ?? [];
+    }
+
+    /** @param array<string, string|null> $headings blank ones go back to the default */
+    public function setGuestListHeadings(array $headings): self
+    {
+        $this->guestListHeadings = array_filter(array_map(self::normalizeNullableString(...), $headings), is_string(...)) ?: null;
 
         return $this;
     }

@@ -123,6 +123,20 @@
         </div>
     </section>
 
+    <section class="card mb-4" aria-labelledby="checkin-guest-list">
+        <twig:SectionHeader headingId="checkin-guest-list" icon="file-csv"
+                            :title="'guest_checkin.export.title'|trans"
+                            :description="'guest_checkin.settings.section_guest_list_desc'|trans"/>
+        <div class="card-body">
+            {{ form_errors(form.guestListHeadings) }}
+            <div class="row">
+                {% for heading in form.guestListHeadings %}
+                    <div class="col-lg-6">{{ form_row(heading) }}</div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
     <twig:SaveBar :label="'guest_checkin.settings.save'|trans" :hint="'guest_checkin.settings.save_hint'|trans"/>
 
     {{ form_end(form) }}

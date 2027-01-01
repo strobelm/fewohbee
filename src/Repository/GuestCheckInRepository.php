@@ -9,6 +9,7 @@ use App\Entity\GuestCheckIn;
 use App\Entity\Reservation;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -170,5 +171,61 @@ class GuestCheckInRepository extends ServiceEntityRepository
         }
 
         return $states;
+    }
+
+    /**
+     * When each stay last went into a guest list.
+     *
+     * @param list<int> $reservationIds
+     *
+     * @return array<int, \DateTimeImmutable> keyed by reservation id; stays not exported are missing
+     */
+    public function findExportedAtForReservations(array $reservationIds): array
+    {
+        if ([] === $reservationIds) {
+            return [];
+        }
+
+        $rows = $this->createQueryBuilder('g')
+            ->select('IDENTITY(g.reservation) AS reservationId', 'g.exportedAt AS exportedAt')
+            ->where('g.reservation IN (:ids) AND g.exportedAt IS NOT NULL')
+            ->setParameter('ids', $reservationIds)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_column($rows, 'exportedAt', 'reservationId');
+    }
+
+    /**
+     * Marks stays as exported and returns those this call may export. Locks their rows, so of
+     * two exports at the same time only one gets a stay; call it in the transaction that writes
+     * the file. The check-in rows must exist (ensureSelector()).
+     *
+     * @param list<int> $reservationIds
+     * @param bool      $again          whether stays exported before are handed out as well
+     *
+     * @return list<int>
+     */
+    public function claimForExport(array $reservationIds, bool $again, \DateTimeImmutable $now): array
+    {
+        if ([] === $reservationIds) {
+            return [];
+        }
+
+        $em = $this->getEntityManager();
+        $rows = $em->createQuery(
+            'SELECT g.id, IDENTITY(g.reservation) AS reservationId, g.exportedAt FROM '.GuestCheckIn::class.' g
+             WHERE g.reservation IN (:ids) ORDER BY g.id ASC'
+        )->setParameter('ids', $reservationIds)->setLockMode(LockMode::PESSIMISTIC_WRITE)->getArrayResult();
+        if (!$again) {
+            $rows = array_filter($rows, static fn (array $row): bool => null === $row['exportedAt']);
+        }
+
+        $em->createQuery('UPDATE '.GuestCheckIn::class.' g SET g.exportedAt = :now WHERE g.id IN (:ids)')
+            ->setParameter('now', $now, Types::DATETIME_IMMUTABLE)
+            ->setParameter('ids', array_column($rows, 'id'))
+            ->execute();
+
+        return array_map(intval(...), array_column($rows, 'reservationId'));
     }
 }

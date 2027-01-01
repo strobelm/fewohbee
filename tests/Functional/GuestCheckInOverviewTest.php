@@ -20,6 +20,8 @@ use App\Entity\Role;
 use App\Entity\Subsidiary;
 use App\Entity\Template;
 use App\Entity\User;
+use App\Service\GuestCheckIn\GuestListExportService;
+use App\Service\GuestCheckIn\GuestListSelection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -85,7 +87,7 @@ final class GuestCheckInOverviewTest extends WebTestCase
         $connection->executeStatement('DELETE FROM calendar_sync WHERE apartment_id = ?', [$this->room->getId()]);
         $connection->executeStatement('DELETE FROM appartments WHERE id = ?', [$this->room->getId()]);
         $connection->executeStatement('DELETE FROM objects WHERE id = ?', [$this->subsidiary->getId()]);
-        $connection->executeStatement('UPDATE guest_check_in_config SET enabled = 0, invitation_template_id = NULL');
+        $connection->executeStatement('UPDATE guest_check_in_config SET enabled = 0, invitation_template_id = NULL, guest_list_headings = NULL');
         if (null !== $this->originalModes) {
             $connection->update('guest_check_in_config', $this->originalModes, ['id' => $this->config()->getId()]);
         }
@@ -339,6 +341,159 @@ final class GuestCheckInOverviewTest extends WebTestCase
         $badge = $crawler->filter('a[data-url$="/reservation/get/'.$reservation->getId().'?tab=checkin"]');
         self::assertCount(1, $badge);
         self::assertSame('Check-in: Prüfen', trim($badge->text()));
+    }
+
+    public function testTheGuestListTakesAccessToOperationsAndGuests(): void
+    {
+        foreach (['ROLE_CUSTOMERS', 'ROLE_OPERATIONS'] as $role) {
+            $this->client->loginUser($this->userWithRole($role), 'main');
+            foreach (['GET', 'POST'] as $method) {
+                $this->client->request($method, '/operations/checkins/guest-list');
+                self::assertResponseStatusCodeSame(403);
+            }
+        }
+        self::assertCount(0, $this->list([])->filter('[data-checkins-target="guestList"]'), 'Operations staff alone are not offered it.');
+
+        $this->loginAdmin();
+        self::assertCount(1, $this->list([])->filter('[data-checkins-target="guestList"]'));
+        $this->client->request('POST', '/operations/checkins/guest-list', ['_token' => 'wrong']);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testTheGuestListHoldsConfirmedStaysOnceUntilAskedAgain(): void
+    {
+        $desk = $this->createReservation(3, 2, 'Desk', companion: ['Ben', 'Companion'], email: 'desk@example.com');
+        $this->markAtDesk($desk);
+        $last = $this->createReservation(5, 2, 'Lastday');
+        $this->markAtDesk($last);
+        foreach ([2 => 'Before', 6 => 'After'] as $day => $name) {
+            $this->markAtDesk($this->createReservation($day, 4, $name));
+        }
+        $this->markAtDesk($this->createReservation(4, 2, 'Cancelled', blocking: false));
+        $this->submit($this->createReservation(4, 2, 'Unreviewed'));
+        $open = $this->createReservation(4, 2, 'Open');
+        $this->loginAdmin();
+
+        $form = $this->guestListForm();
+        self::assertSame('2 Aufenthalte bereit', $form->filter('[data-test="guest-list-ready"]')->text());
+        self::assertStringStartsWith('2 Aufenthalte warten', $form->filter('[data-test="guest-list-waiting"]')->text());
+        self::assertCount(0, $form->filter('[name="again"]'));
+        self::assertCount(0, $this->list(['view' => 'all', 'search' => (string) $desk->getId()])->filter('[data-exported-at]'), 'Looking does not mark anything.');
+
+        $rows = $this->exportGuestList($form);
+        self::assertResponseHeaderSame('Content-Type', 'text/csv; charset=UTF-8');
+        self::assertSame(['Desk', 'Companion', 'Lastday'], array_column($rows, 2));
+        self::assertSame([(string) $desk->getId(), (string) $desk->getId(), (string) $last->getId()], array_column($rows, 0));
+        self::assertSame(['desk@example.com', '', ''], array_column($rows, 10));
+        self::assertCount(1, $this->list(['search' => (string) $desk->getId()])->filter('[data-exported-at="'.date('Y-m-d').'"]'));
+
+        // Nothing new: no file, until a further stay is confirmed
+        $form = $this->guestListForm();
+        self::assertSame('Nichts Neues zu exportieren', $form->filter('[data-test="guest-list-ready"]')->text());
+        self::assertCount(1, $form->filter('button[type="submit"][disabled]'));
+        $this->client->submit($form->filter('form')->form());
+        self::assertResponseStatusCodeSame(409);
+
+        $this->markAtDesk($this->em()->find(Reservation::class, $open->getId()) ?? throw new \RuntimeException('Stay missing.'));
+        self::assertSame(['Open'], array_column($this->exportGuestList($this->guestListForm()), 2));
+
+        // A lost file: everything once more
+        self::assertSame(['Desk', 'Companion', 'Open', 'Lastday'], array_column($this->exportGuestList($this->guestListForm(['again' => '1'])), 2));
+    }
+
+    public function testWithoutOnlineCheckInTheGuestListWaitsForAllGuestsUntilArrival(): void
+    {
+        $this->config()->setEnabled(false);
+        $this->em()->flush();
+        $this->createReservation(3, 2, 'Complete', companion: ['Ben', 'Companion']);
+        $this->createReservation(4, 2, 'Partial');
+        $this->createReservation(4, 2, '')->getBooker()?->setFirstname('');
+        $this->em()->flush();
+        $this->loginAdmin();
+
+        $form = $this->guestListForm();
+        self::assertSame('Bei 2 Aufenthalten fehlen noch Gäste', $form->filter('[data-test="guest-list-waiting"]')->text());
+        self::assertSame(['Complete', 'Companion'], array_column($this->exportGuestList($form), 2));
+        self::assertSame('Nichts Neues zu exportieren', $this->guestListForm()->filter('[data-test="guest-list-ready"]')->text());
+    }
+
+    public function testWithoutOnlineCheckInArrivedStaysGoIntoTheGuestListAsTheyAre(): void
+    {
+        $this->config()->setEnabled(false);
+        $this->em()->flush();
+        $this->createReservation(0, 2, 'Arrived');
+        $this->loginAdmin();
+        $today = date('Y-m-d');
+
+        self::assertSame(['Arrived'], array_column($this->exportGuestList($this->guestListForm(['from' => $today, 'to' => $today])), 2));
+    }
+
+    public function testTheGuestListOffersLateConfirmationsAndExportedStaysWhoseCheckInIsOpen(): void
+    {
+        $late = $this->createReservation(-20, 2, 'Late');
+        $this->markAtDesk($late);
+        $this->loginAdmin();
+        $query = ['from' => '', 'to' => ''];
+        self::assertSame(['Late'], array_column($this->exportGuestList($this->guestListForm($query)), 2));
+
+        // The desk check-in taken back: a lost file can still be replaced
+        $this->em()->getConnection()->executeStatement("UPDATE guest_check_in SET status = 'open' WHERE reservation_id = ?", [$late->getId()]);
+        self::assertSame(['Late'], array_column($this->exportGuestList($this->guestListForm([...$query, 'again' => '1'])), 2));
+    }
+
+    public function testTheGuestListUsesTheColumnNamesOfTheSettings(): void
+    {
+        $this->config()->setGuestListHeadings(['birthday' => 'Geburt', 'street' => 'Strasse']);
+        $this->em()->flush();
+        $this->markAtDesk($this->createReservation(3, 2, 'Renamed'));
+        $this->loginAdmin();
+
+        $this->exportGuestList($this->guestListForm());
+
+        self::assertStringStartsWith(
+            "\u{FEFF}Gruppe;Vorname;Nachname;Firma;Strasse;Hausnummer;PLZ;Ort;Land;Staatsangehörigkeit;E-Mail;Geburt;Anreise;Abreise;Personen\r\n",
+            (string) $this->client->getResponse()->getContent()
+        );
+    }
+
+    public function testOfTwoGuestListsAtTheSameTimeOnlyOneGetsAStay(): void
+    {
+        $this->markAtDesk($this->createReservation(3, 2, 'Once'));
+        $service = self::getContainer()->get(GuestListExportService::class);
+        $select = fn (): GuestListSelection => $service->select(new \DateTimeImmutable('+3 days'), new \DateTimeImmutable('+3 days'), $this->subsidiary, false);
+        $first = $select();
+        $second = $select();
+
+        self::assertStringContainsString('Once', (string) $service->export($first));
+        self::assertNull($service->export($second));
+    }
+
+    /**
+     * The export menu for arrivals in 3 to 5 days, the days entered the wrong way round.
+     *
+     * @param array<string, string> $query
+     */
+    private function guestListForm(array $query = []): Crawler
+    {
+        $crawler = $this->client->request('GET', '/operations/checkins/guest-list', [
+            'from' => (new \DateTimeImmutable('+5 days'))->format('Y-m-d'),
+            'to' => (new \DateTimeImmutable('+3 days'))->format('Y-m-d'),
+            'subsidiary' => (string) $this->subsidiary->getId(),
+            ...$query,
+        ]);
+        self::assertResponseIsSuccessful();
+
+        return $crawler;
+    }
+
+    /** @return list<list<string|null>> the rows of the file without its headings */
+    private function exportGuestList(Crawler $form): array
+    {
+        $this->client->submit($form->filter('form')->form());
+        self::assertResponseIsSuccessful();
+        $lines = explode("\r\n", trim((string) $this->client->getResponse()->getContent()));
+
+        return array_map(static fn (string $line): array => str_getcsv($line, ';', '"', ''), array_slice($lines, 1));
     }
 
     /** @param array<string, string> $query */

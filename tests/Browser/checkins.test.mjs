@@ -1,7 +1,8 @@
 // The check-in overview with a mouse: typing a search reloads the list without leaving the page,
 // a row opens its reservation at the check-in, and its check-in menu acts in the row, where the
 // invitation goes out and the menu comes back open with the outcome. On a narrow phone the menu
-// stays on the screen. Every test makes a reservation of its own and deletes it again; the online
+// stays on the screen. The guest list keeps its fields while a date is typed, downloads the file and
+// marks the stay. Every test makes a reservation of its own and deletes it again; the online
 // check-in is switched on for this file and off again afterwards, as in the prepared database.
 import assert from 'node:assert/strict';
 import { after, before } from 'node:test';
@@ -124,6 +125,59 @@ uiTest('on a narrow phone the check-in menu wraps its text and stays on the scre
         }, `${row} .dropdown-menu.show`);
         assert.ok(menu.left >= 0 && menu.right <= menu.screen, `the menu runs off the screen: ${JSON.stringify(menu)}`);
         assert.deepEqual(phone.errors, [], 'The phone page logged JavaScript errors.');
+        await openPlan(page);
+    });
+});
+
+uiTest('the guest list keeps its fields while a date is typed, downloads once and marks the stay', page, async (page) => {
+    await withReservation(page, { earliest: today() }, async (reservation) => {
+        runSql(`INSERT INTO guest_check_in (selector, status, applied_at, created_at, reservation_id)
+            VALUES (CONCAT('browserlist', LPAD(${Number(reservation.id)}, 11, '0')), 'applied', NOW(), NOW(), ${Number(reservation.id)})
+            ON DUPLICATE KEY UPDATE status = 'applied', applied_at = NOW(), exported_at = NULL`);
+        await openRow(page, reservation);
+        // Catches the file instead of saving it
+        await page.evaluate(() => {
+            window.browserTestFiles = [];
+            HTMLAnchorElement.prototype.click = function () {
+                window.browserTestFiles.push({ name: this.download, text: fetch(this.href).then((response) => response.text()) });
+            };
+        });
+        const menu = '[data-checkins-target="guestList"]';
+        const ready = () => page.evaluate((selector) => document.querySelector(`${selector} [type="submit"]`)?.disabled === false, menu);
+
+        await page.click('.dropdown:has([data-checkins-target="guestList"]) [data-bs-toggle="dropdown"]');
+        await page.waitFor(`${menu} #guest-list-to`);
+
+        // A year half typed asks for nothing; the full date loads the summary, not the field
+        const setDate = (value) => page.evaluate((date) => {
+            const field = document.querySelector('#guest-list-to');
+            field.dataset.browserTestSame = '';
+            field.focus();
+            field.value = date;
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+        await page.evaluate((selector) => { document.querySelector(`${selector} [data-test="guest-list-ready"]`).dataset.browserTestOld = ''; }, menu);
+        await setDate('0002-01-01');
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        assert.equal(await page.count(`${menu} [data-browser-test-old]`), 1, 'half a year loaded the summary');
+        const last = new Date();
+        last.setFullYear(last.getFullYear() + 2);
+        await setDate(last.toISOString().slice(0, 10));
+        await page.waitFor(`() => document.querySelector(${JSON.stringify(menu)} + ' [data-test="guest-list-ready"]:not([data-browser-test-old])') !== null`,
+            { message: 'the new date does not load the summary' });
+        assert.equal(await page.evaluate(() => document.activeElement?.matches('#guest-list-to[data-browser-test-same]')), true, 'the field was replaced while typing');
+        assert.equal(await ready(), true, 'the stay is not ready');
+
+        await page.click(`${menu} [type="submit"]`);
+        await page.waitFor(`${rowOf(reservation.id)} [data-exported-at]`, { message: 'the row does not say the stay was exported' });
+        const [file] = await page.evaluate(() => Promise.all(window.browserTestFiles.map(async ({ name, text }) => ({ name, text: await text }))));
+        assert.match(file.name, /^guests_.+\.csv$/);
+        assert.match(file.text, new RegExp(`^${Number(reservation.id)};`, 'm'));
+
+        // Nothing is left, until exported stays are asked for again
+        await page.waitFor(`${menu} [type="submit"][disabled]`, { message: 'the stay can be exported twice' });
+        await page.click(`${menu} #guest-list-again`);
+        await page.waitFor(`${menu} [type="submit"]:not([disabled])`, { message: 'an exported stay cannot be exported again' });
         await openPlan(page);
     });
 });

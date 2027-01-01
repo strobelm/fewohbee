@@ -100,7 +100,7 @@ final class GuestCheckInMissingDataService
      *
      * @return list<Customer>
      */
-    private static function guests(Reservation $reservation): array
+    public static function guests(Reservation $reservation): array
     {
         $guests = array_values($reservation->getCustomers()->toArray());
         $booker = $reservation->getBooker();
@@ -108,7 +108,8 @@ final class GuestCheckInMissingDataService
         return [] === $guests && null !== $booker ? [$booker] : $guests;
     }
 
-    private static function mainGuest(Reservation $reservation): ?Customer
+    /** The booker when staying, else the first guest. */
+    public static function mainGuest(Reservation $reservation): ?Customer
     {
         $booker = $reservation->getBooker();
         if (null !== $booker && ($reservation->getCustomers()->isEmpty() || $reservation->getCustomers()->contains($booker))) {

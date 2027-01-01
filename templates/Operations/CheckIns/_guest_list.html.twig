@@ -1,0 +1,41 @@
+{# The guest list export: changing a field loads the summary again, the fields stay as they are
+   while someone types; the download marks the stays as exported (checkins_controller.js). #}
+<form action="{{ path('operations.checkins.guest_list.export') }}" method="post"
+      data-action="change->checkins#guestListChanged submit->checkins#exportGuestList">
+    <input type="hidden" name="_token" value="{{ csrf_token('guest-list-export') }}">
+    <input type="hidden" name="subsidiary" value="{{ subsidiaryId }}">
+    <div class="row g-2 mb-3">
+        <div class="col-6">
+            <label class="form-label" for="guest-list-from">{{ 'guest_checkin.export.from'|trans }}</label>
+            <input type="date" id="guest-list-from" name="from" class="form-control" required min="2000-01-01" max="2099-12-31" value="{{ from|date('Y-m-d') }}">
+        </div>
+        <div class="col-6">
+            <label class="form-label" for="guest-list-to">{{ 'guest_checkin.export.to'|trans }}</label>
+            <input type="date" id="guest-list-to" name="to" class="form-control" required min="2000-01-01" max="2099-12-31" value="{{ to|date('Y-m-d') }}">
+        </div>
+    </div>
+    <div data-checkins-target="guestListSummary">
+        <div class="fw-semibold" data-test="guest-list-ready">{{ 'guest_checkin.export.ready'|trans({'%count%': selection.stays|length}) }}</div>
+        {% if selection.incomplete > 0 %}
+            <div class="small text-warning-emphasis" data-test="guest-list-incomplete">
+                <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>{{ 'guest_checkin.export.incomplete'|trans({'%count%': selection.incomplete}) }}
+            </div>
+        {% endif %}
+        {% if selection.waiting > 0 %}
+            <div class="small text-body-secondary" data-test="guest-list-waiting">{{ (selection.checkInEnabled ? 'guest_checkin.export.waiting' : 'guest_checkin.export.waiting_guests')|trans({'%count%': selection.waiting}) }}</div>
+        {% endif %}
+        {% if selection.exported > 0 %}
+            <div class="form-check mt-2">
+                <input type="checkbox" class="form-check-input" id="guest-list-again" name="again" value="1"{% if selection.again %} checked{% endif %}>
+                <label class="form-check-label" for="guest-list-again">{{ 'guest_checkin.export.again'|trans({'%count%': selection.exported}) }}</label>
+            </div>
+        {% endif %}
+        <button type="submit" class="btn btn-primary w-100 mt-3"{% if selection.stays is empty %} disabled{% endif %}>
+            <i class="fas fa-file-csv me-1" aria-hidden="true"></i>{{ 'guest_checkin.export.download'|trans }}
+        </button>
+    </div>
+    <div class="small text-danger mt-2" role="alert" data-checkins-target="guestListError" hidden></div>
+    {% if is_granted('ROLE_ADMIN') %}
+        <a class="d-block small mt-2" href="{{ path('settings.guest_checkin.index') }}#checkin-guest-list">{{ 'guest_checkin.export.headings_link'|trans }}</a>
+    {% endif %}
+</form>

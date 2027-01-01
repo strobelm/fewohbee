@@ -2,3 +2,5 @@ guest_checkin:
   public:
     extras:
       changed: "Eine Leistung oder ihr Preis hat sich geändert. Bitte laden Sie die Seite neu und prüfen Sie Ihre Auswahl."
+  export:
+    heading_duplicate: "Diesen Namen hat schon eine andere Spalte."

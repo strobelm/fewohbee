@@ -106,6 +106,7 @@ class GuestCheckInConfigType extends AbstractType
                 'help' => 'guest_checkin.settings.privacy_text_help',
                 'attr' => ['rows' => 3, 'maxlength' => 2000],
             ])
+            ->add('guestListHeadings', GuestListHeadingsType::class, ['label' => false])
             ->add('translations', ContentTranslationsType::class, [
                 'fields' => [
                     'introText' => ['type' => TextareaType::class, 'max_length' => 2000, 'options' => ['attr' => ['rows' => 4]]],

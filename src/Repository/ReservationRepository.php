@@ -752,6 +752,40 @@ class ReservationRepository extends ServiceEntityRepository
         return (new OffsetPaginator())->paginate($qb, Window::fromPageNumberAndSize(max(1, $page), $perPage));
     }
 
+    /**
+     * Stays arriving from the first to the last day, both included, with booker, guests and
+     * their addresses fetched along. Only blocking statuses, and no event spaces: nobody stays
+     * overnight there.
+     *
+     * @return list<Reservation>
+     */
+    public function findArrivalsWithGuests(\DateTimeImmutable $from, \DateTimeImmutable $to, ?Subsidiary $subsidiary = null): array
+    {
+        $qb = $this->createQueryBuilder('r')
+            ->addSelect('room', 'booker', 'guest', 'address')
+            ->leftJoin('r.appartment', 'room')
+            ->leftJoin('r.booker', 'booker')
+            ->leftJoin('r.customers', 'guest')
+            ->leftJoin('guest.customerAddresses', 'address')
+            ->andWhere('r.startDate BETWEEN :from AND :to')
+            ->setParameter('from', $from, Types::DATE_IMMUTABLE)
+            ->setParameter('to', $to, Types::DATE_IMMUTABLE)
+            ->orderBy('r.startDate', \SortDirection::Ascending)
+            ->addOrderBy('r.id', \SortDirection::Ascending)
+            ->addOrderBy('guest.id', \SortDirection::Ascending);
+        $this->applyBlockingStatusFilter($qb, 'r');
+
+        if (null !== $subsidiary) {
+            $qb->andWhere('room.object = :subsidiary')
+                ->setParameter('subsidiary', $subsidiary);
+        }
+
+        return array_values(array_filter(
+            $qb->getQuery()->getResult(),
+            static fn (Reservation $reservation): bool => !$reservation->isEventSpace()
+        ));
+    }
+
     /** Number of stays the check-in overview lists for this filter, e.g. for a chip. */
     public function countForCheckInOverview(GuestCheckInOverviewFilter $filter): int
     {

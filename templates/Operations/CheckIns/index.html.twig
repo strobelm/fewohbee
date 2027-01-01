@@ -10,7 +10,19 @@
     {# Chips, month and pages are links; typing in the search field reloads the list only (checkins_controller.js) #}
     <div class="container" data-controller="checkins swipe-nav"
          data-checkins-url-value="{{ path('operations.checkins') }}">
-        <twig:PageHeader :title="'nav.operations.checkins'|trans"/>
+        <twig:PageHeader :title="'nav.operations.checkins'|trans">
+            {% if is_granted('ROLE_CUSTOMERS') %}
+                <div class="dropdown" data-action="show.bs.dropdown->checkins#loadGuestList">
+                    <button class="btn btn-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                            data-bs-auto-close="outside" aria-expanded="false">
+                        <i class="fas fa-download me-1" aria-hidden="true"></i>{{ 'guest_checkin.export.title'|trans }}
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end p-3" style="width: 20rem; max-width: 90vw;"
+                         data-checkins-target="guestList"
+                         data-url="{{ path('operations.checkins.guest_list', {'subsidiary': selectedSubsidiaryId}) }}"></div>
+                </div>
+            {% endif %}
+        </twig:PageHeader>
 
         {% if not guestCheckInEnabled %}
             <div class="alert alert-info" data-test="checkin-disabled">

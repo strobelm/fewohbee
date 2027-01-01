@@ -163,6 +163,35 @@ final class GuestCheckInSettingsControllerTest extends WebTestCase
         self::assertStringNotContainsString('Öffentliche Adresse in den allgemeinen Einstellungen hinterlegen', (string) $client->getResponse()->getContent());
     }
 
+    public function testColumnsOfTheGuestListCanBeRenamed(): void
+    {
+        $client = $this->authenticatedClient();
+
+        $this->submitSettings($client, [
+            'guest_check_in_config[guestListHeadings][birthday]' => 'Geburt',
+            'guest_check_in_config[guestListHeadings][street]' => ' Strasse ',
+        ]);
+
+        self::assertResponseRedirects('/settings/guest-checkin');
+        self::assertSame(['street' => 'Strasse', 'birthday' => 'Geburt'], $this->config()->getGuestListHeadings());
+
+        $client->request('GET', '/settings/guest-checkin');
+        self::assertInputValueSame('guest_check_in_config[guestListHeadings][birthday]', 'Geburt');
+        self::assertSelectorExists('#guest_check_in_config_guestListHeadings_zip[placeholder="PLZ"]');
+    }
+
+    public function testTwoColumnsOfTheGuestListCannotShareAName(): void
+    {
+        $client = $this->authenticatedClient();
+
+        // "Ort" is the default of another column
+        $this->submitSettings($client, ['guest_check_in_config[guestListHeadings][country]' => 'ort']);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#guest_check_in_config_guestListHeadings_country_error1', 'andere Spalte');
+        self::assertSame([], $this->config()->getGuestListHeadings());
+    }
+
     public function testAnonymousVisitorIsSentToTheLogin(): void
     {
         $client = self::createClient();
@@ -187,6 +216,7 @@ final class GuestCheckInSettingsControllerTest extends WebTestCase
                     ->setIdDocumentMode(GuestCheckInFieldMode::OPTIONAL)
                     ->setCompanionsMode(GuestCheckInFieldMode::OPTIONAL)
                     ->setCompanyMode(GuestCheckInFieldMode::HIDDEN)
+                    ->setGuestListHeadings([])
                     ->setInvitationTemplate(null);
                 $em->getConnection()->executeStatement("DELETE FROM workflows WHERE system_code IN ('notify_guest_checkin', 'example_guest_checkin_invitation')");
                 $this->appSettings()->setPublicBaseUrl(null);
